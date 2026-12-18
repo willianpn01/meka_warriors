@@ -1,0 +1,13 @@
+{
+  "$schema": "https://recomp.fyi/schema/v1.json",
+  "game": "Metal Warriors",
+  "system": "SNES",
+  "type": "recomp",
+  "toolchain": "snesrecomp",
+  "status": "exploring",
+  "project": "MetalWarriorsSNESRecomp",
+  "original": {
+    "region": "USA",
+    "sha1": "bcf0a4d5370547c9d6e5317210e12bdea3994f15"
+  }
+}

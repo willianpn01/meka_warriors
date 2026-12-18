@@ -1,0 +1,8 @@
+[submodule "snesrecomp"]
+	path = snesrecomp
+	url = /home/will/Projetos/Port_metal_warriors/_upstream/RetroPortingToolKit__snesrecomp
+	branch = main
+[submodule "recomp-ui"]
+	path = recomp-ui
+	url = https://github.com/mstan/recomp-ui.git
+	branch = master
