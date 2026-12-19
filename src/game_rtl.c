@@ -35,14 +35,24 @@
 #include "game_rtl.h"
 
 #include "beam_frame_driver.h"
+#ifdef MW_WS_PROTO
+#include "mw_widescreen.h"
+#endif
 
 void GameRunOneFrame(void)
 {
+#ifdef MW_WS_PROTO
+    mw_ws_init();
+#endif
     snes_beam_frame_driver_run_frame();
 }
 
 void GameDrawPpuFrame(void)
 {
+#ifdef MW_WS_PROTO
+    static unsigned frame;
+    mw_ws_frame(frame++);
+#endif
     snes_beam_frame_driver_draw_ppu_frame();
 }
 

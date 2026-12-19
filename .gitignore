@@ -25,3 +25,7 @@
 /input.ini
 
 .DS_Store
+
+# Relatórios e estado de mods gravados ao rodar
+/last_run_report.json
+/mods/preloaded/state.toml

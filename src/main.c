@@ -52,7 +52,12 @@ static const SnesDesktopHostGame kGameHost = {
     .game_id             = SNESRECOMP_ROM_GAME_ID,
     .build_version       = SNES_GAME_VERSION,
     .game_info           = &kGameInfo,
-    .num_players         = 1,
+    .num_players         = 2,
+#ifdef MW_WS_PROTO  /* estudo de widescreen: pixels extras por lado; ausente no build normal */
+    .frame_width         = 256 + 2 * MW_WS_PROTO,
+    .frame_height        = 224,
+    .native_widescreen   = 1,
+#endif
     /* Battery-backed SRAM shows the launcher's SAVES panel. Leave NULL for a
      * title without one. The path is exe-relative. */
     .sram_path           = "saves/save.srm",
