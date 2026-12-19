@@ -1,4 +1,5 @@
-/* Metal Warriors: estudo de widescreen (só com -DMW_WS_PROTO=<pixels por lado>).
+/* Metal Warriors: widescreen 16:9, opcional ([Graphics] Widescreen no config.ini; a linha de proporção no menu).
+ * Desligado, nada daqui roda: sem ganchos, sem leitura do mapa, desenho direto do engine (ver game_rtl.c).
  * Só apresentação: lê a WRAM do jogo e configura a PPU do host; nunca escreve no estado do jogo.
  * - BG1: o jogo envia à VRAM apenas 17x15 tiles (16x16). O mapa completo da fase está em $7F, com um ponteiro por
  *   linha em $7E:42B3; as margens são lidas dele.
@@ -20,6 +21,7 @@
 extern Ppu *g_ppu;
 extern uint8 g_ram[0x20000];
 enum { kMwCols = 17, kMwRows = 15, kMwNeed = 240 };  /* de 255 tiles */
+enum { kMwSide = MW_WS_SIDE };
 static uint32_t s_mw_pitch, s_mw_height;             /* em tiles */
 static uint32_t s_mw_tx;                             /* coluna do mapa na coluna 0 da VRAM */
 
@@ -178,7 +180,7 @@ static int s_mw_nnext, s_mw_nshown, s_mw_dropped;
 static void mw_piece_hook(CpuState *cpu, uint32_t pc24) {
     const int x = (int16_t)cpu->A;
     const uint16_t pc = (uint16_t)pc24;
-    if (mw_w(0x1eb2) || (x >= -15 && x < 256) || x <= -16 - MW_WS_PROTO || x >= 256 + MW_WS_PROTO) return;
+    if (mw_w(0x1eb2) || (x >= -15 && x < 256) || x <= -16 - kMwSide || x >= 256 + kMwSide) return;
     if (s_mw_nnext == kMwMaxObj) { s_mw_dropped++; return; }
     const uint8_t *rec = RomPtr((uint32_t)g_ram[0x84] << 16 | mw_w(0x82));
     const uint16_t word = (uint16_t)(rec[4] | rec[5] << 8), gfx = (uint16_t)(rec[6] | rec[7] << 8);
@@ -194,7 +196,7 @@ static void mw_shot_hook(CpuState *cpu, uint32_t pc24) {
     (void)pc24;
     const int x = (int16_t)cpu->A;
     const int y = (int16_t)(mw_w((cpu->X + cpu->D + 4u) & 0xffff) - mw_w(0x1e18));
-    if (mw_w(0x1eb2) || (x >= 0 && x < 256) || x <= -8 - MW_WS_PROTO || x >= 256 + MW_WS_PROTO || y < -8 || y >= 224) return;
+    if (mw_w(0x1eb2) || (x >= 0 && x < 256) || x <= -8 - kMwSide || x >= 256 + kMwSide || y < -8 || y >= 224) return;
     if (s_mw_nnext == kMwMaxObj) { s_mw_dropped++; return; }
     s_mw_next[s_mw_nnext++] = (MwPiece){(int16_t)x, (int16_t)y, mw_w((cpu->D + 0x3cu) & 0xffff), 0,
                                         (uint8_t)((cpu->Y >> 2) & 127), 1};
@@ -205,15 +207,27 @@ static void mw_oam_hook(CpuState *cpu, uint32_t pc24) {
     memcpy(s_mw_shown, s_mw_next, sizeof(*s_mw_next) * (size_t)s_mw_nnext);
     s_mw_nshown = s_mw_nnext; s_mw_nnext = 0;
 }
-static void mw_ws_init(void) {
-    static const uint32_t pcs[4] = {0x808bd5, 0x808d2e, 0x808e9e, 0x809015};
-    static bool done;
-    if (done) return;
-    done = true;
-    for (int i = 0; i < 4; i++)
-        if (!interp_bridge_add_pre_opcode_hook(pcs[i], mw_piece_hook)) abort();
-    if (!interp_bridge_add_pre_opcode_hook(0x80dc13, mw_shot_hook)) abort();
-    if (!interp_bridge_add_pre_opcode_hook(0x808ade, mw_oam_hook)) abort();
+/* Esquece o que veio de outra linha do tempo (estado carregado, rewind) ou de antes de desligar. */
+static void mw_ws_forget(void) {
+    s_mw_nnext = s_mw_nshown = 0;
+    s_mw_bg3x = -1;
+    s_mw_on = false;
+}
+/* Liga ou desliga, inclusive com a partida aberta. Só entre quadros. */
+static void mw_ws_enable(bool on) {
+    static const struct { uint32_t pc; InterpPreOpcodeHook fn; } hooks[] = {
+        {0x808bd5, mw_piece_hook}, {0x808d2e, mw_piece_hook}, {0x808e9e, mw_piece_hook}, {0x809015, mw_piece_hook},
+        {0x80dc13, mw_shot_hook}, {0x808ade, mw_oam_hook}};
+    static bool active;
+    if (on == active) return;
+    active = on;
+    for (size_t i = 0; i < sizeof hooks / sizeof *hooks; i++)
+        if (!(on ? interp_bridge_add_pre_opcode_hook : interp_bridge_remove_pre_opcode_hook)(hooks[i].pc, hooks[i].fn)) abort();
+    mw_ws_forget();
+    if (!on) {
+        WsShadowReset();
+        PpuSetExtraObjects(g_ppu, NULL, 0);
+    }
 }
 static int mw_objects(Ppu *p, bool on) {
     static uint16_t pix[kMwMaxObj][256];

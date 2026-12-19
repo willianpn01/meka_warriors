@@ -35,27 +35,32 @@
 #include "game_rtl.h"
 
 #include "beam_frame_driver.h"
-#ifdef MW_WS_PROTO
+#include "config.h"
 #include "mw_widescreen.h"
-#endif
 
 void GameRunOneFrame(void)
 {
-#ifdef MW_WS_PROTO
-    mw_ws_init();
-#endif
+    mw_ws_enable(g_config.widescreen);
     snes_beam_frame_driver_run_frame();
 }
 
 void GameDrawPpuFrame(void)
 {
-#ifdef MW_WS_PROTO
     static unsigned frame;
-    mw_ws_frame(frame);
-    if (!mw_ws_dump(frame++)) mw_ws_draw();
-#else
-    snes_beam_frame_driver_draw_ppu_frame();
-#endif
+    frame++;
+    /* extraLeftRight vem da largura pedida em prepare_frame (main.c); 0 = 4:3. */
+    if (!g_config.widescreen || !g_ppu->extraLeftRight) {
+        snes_beam_frame_driver_draw_ppu_frame();
+        return;
+    }
+    mw_ws_frame(frame - 1);
+    if (!mw_ws_dump(frame - 1)) mw_ws_draw();
+}
+
+static void GameStateLoaded(uint32_t version)
+{
+    snes_beam_frame_driver_state_loaded(version);
+    if (g_config.widescreen) mw_ws_forget();
 }
 
 void GameSessionReset(void)
@@ -77,7 +82,7 @@ const RtlGameInfo kGameInfo = {
     .hardware_reset = &GameSessionReset,
     .state_save_extra = &snes_beam_frame_driver_state_save,
     .state_load_extra = &snes_beam_frame_driver_state_load,
-    .on_state_loaded = &snes_beam_frame_driver_state_loaded,
+    .on_state_loaded = &GameStateLoaded,
     .snapshot_guard_identity = &snes_beam_frame_driver_state_identity,
     .snapshot_preflight = &snes_beam_frame_driver_state_preflight,
 };

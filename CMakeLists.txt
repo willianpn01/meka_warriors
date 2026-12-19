@@ -103,6 +103,8 @@ snesrecomp_target_desktop_host(MetalWarriorsSNESRecomp)
 # staged beside the executable when none is there yet, so the first launch
 # opens on that dump rather than asking for one.
 snesrecomp_target_rom_cache(MetalWarriorsSNESRecomp)
+# Filtros do menu (assets/shaders beside the executable).
+snesrecomp_target_shader_presets(MetalWarriorsSNESRecomp)
 
 # Shared Dear ImGui pre-boot launcher (ROM picker, verification, display /
 # audio / input settings). Self-contained: it brings its own ImGui, GL link and

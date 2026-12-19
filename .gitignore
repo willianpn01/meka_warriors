@@ -29,3 +29,6 @@
 # Relatórios e estado de mods gravados ao rodar
 /last_run_report.json
 /mods/preloaded/state.toml
+
+# Capa gerada da ROM do usuário por work/tools/capa.py (na raiz do projeto)
+/launcher_assets/img/boxart.tga

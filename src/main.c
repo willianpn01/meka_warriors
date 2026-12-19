@@ -27,6 +27,14 @@
 
 #include "host_main.h"
 #include "game_rtl.h"
+#include <stdlib.h>
+#include "config.h"
+#ifdef RECOMP_LAUNCHER
+#include "recomp_launcher.h"
+#endif
+#include "default_config.h"
+
+void ChangeWindowScale(int scale_step);  /* do host do engine, sem cabeçalho */
 #include "snesrecomp_rom_identity.h"  /* generated from rom_identity.txt */
 
 #ifndef __ANDROID__
@@ -42,6 +50,88 @@
 #define SNES_GAME_VERSION "dev"
 #endif
 
+/* Largura do quadro: 256 (original) ou 256 + 2 * MW_WS_SIDE (16:9 com pixels 7:6). Decidida a cada quadro,
+ * então a troca no menu vale com a partida aberta. */
+static int FrameWidth(void) { return g_config.widescreen ? 256 + 2 * MW_WS_SIDE : 256; }
+
+static int WindowBaseWidth(int frame_w)
+{
+    (void)frame_w;  /* ao criar a janela o engine ainda diz 256 */
+    return (FrameWidth() * 5 + 2) / 4;
+}
+
+static void PrepareFrame(int drawable_w, int drawable_h, int *frame_w, int *frame_h)
+{
+    static int last;
+    (void)drawable_w; (void)drawable_h;
+    *frame_w = FrameWidth();
+    *frame_h = 224;
+    /* Trocou durante a partida: a janela acompanha, salvo se o jogador fixou o tamanho no config.ini. */
+    if (last && last != *frame_w && !(g_config.window_width && g_config.window_height)) ChangeWindowScale(0);
+    last = *frame_w;
+}
+
+/* Diagnóstico: MW_WS_TOGGLE=<n> alterna o widescreen a cada n quadros, para testar a troca sem o menu. */
+static void BeforeRunFrame(void)
+{
+    static int every = -1, n;
+    if (every < 0) { const char *v = getenv("MW_WS_TOGGLE"); every = v ? atoi(v) : 0; }
+    if (every > 0 && ++n % every == 0) g_config.widescreen = !g_config.widescreen;
+}
+
+static void AfterConfig(void)
+{
+    /* Sem a chave no arquivo, o engine ligaria o widescreen sozinho. Aqui o padrão é 4:3. */
+    if (!ConfigHasWidescreen()) g_config.widescreen = false;
+    /* O padrão do engine (60 x 6 quadros) não existe no menu, que o trocaria por 50 x 15. 50 x 8 existe e guarda
+     * quase o mesmo tempo (400 quadros contra 360). */
+    if (g_config.rewind_depth == 60 && g_config.rewind_interval == 6) {
+        g_config.rewind_depth = 50;
+        g_config.rewind_interval = 8;
+    }
+}
+
+#ifdef RECOMP_LAUNCHER
+/* O menu tem uma linha só de proporção; o 16:9 entra nela. No config.ini continuam duas chaves: Widescreen e
+ * DisplayAspect. Com 16:9, a forma do pixel é sempre a de 4:3. */
+static const struct { const char *label; int aspect, wide; } kPictures[] = {
+    {"4:3 (Original)", kSnesDisplayAspect_Crt4x3, 0},
+    {"16:9 (Widescreen)", kSnesDisplayAspect_Crt4x3, 1},
+    {"8:7 (Square pixels)", kSnesDisplayAspect_SquarePixels8x7, 0},
+    {"1:1 (Square frame)", kSnesDisplayAspect_SquareFrame1x1, 0},
+};
+enum { kNumPictures = sizeof kPictures / sizeof *kPictures };
+
+static void LauncherOpen(RecompLauncherCGameInfo *gi, RecompLauncherCSettings *ls)
+{
+    static const char *labels[kNumPictures];
+    int pick = 0;
+    for (int i = 0; i < kNumPictures; i++) {
+        labels[i] = kPictures[i].label;
+        if (g_config.widescreen ? kPictures[i].wide : !kPictures[i].wide && kPictures[i].aspect == g_config.display_aspect)
+            pick = i;
+    }
+#ifdef RECOMP_LAUNCHER_HAS_SNES_DISPLAY_ASPECT
+    gi->has_snes_display_aspect = 0;  /* senão o menu leria e gravaria este índice como DisplayAspect */
+#endif
+    gi->aspect_labels = labels;
+    gi->num_aspect_labels = kNumPictures;
+    gi->aspect_setting_label = "Picture";
+    gi->aspect_setting_help =
+        "4:3 is the original picture. 16:9 shows more of the stage on both sides in one-player missions; "
+        "menus, cutscenes and HEAD TO HEAD stay in 4:3.";
+    ls->aspect_index = pick;
+}
+
+/* Antes de o host gravar as escolhas. */
+static void LauncherClosed(RecompLauncherCSettings *ls)
+{
+    const int i = ls->aspect_index >= 0 && ls->aspect_index < kNumPictures ? ls->aspect_index : 0;
+    g_config.widescreen = kPictures[i].wide != 0;
+    ls->aspect_index = kPictures[i].aspect;
+}
+#endif
+
 static const SnesDesktopHostGame kGameHost = {
     .display_name        = "Metal Warriors",
     .window_title        = "Metal Warriors",
@@ -53,10 +143,23 @@ static const SnesDesktopHostGame kGameHost = {
     .build_version       = SNES_GAME_VERSION,
     .game_info           = &kGameInfo,
     .num_players         = 2,
-#ifdef MW_WS_PROTO  /* estudo de widescreen: pixels extras por lado; ausente no build normal */
-    .frame_width         = 256 + 2 * MW_WS_PROTO,
-    .frame_height        = 224,
+    .default_config_ini  = kDefaultConfig,
+    .after_config        = AfterConfig,
+    .before_run_frame    = BeforeRunFrame,
+    /* Widescreen: opção do jogador, 4:3 por padrão. */
     .native_widescreen   = 1,
+    .prepare_frame       = PrepareFrame,
+    .window_base_width   = WindowBaseWidth,
+    /* Menu: o mesmo durante a partida (Ctrl+L ou Select+L3), filtros, proporção e rewind. */
+    .in_game_launcher    = 1,
+    .shader_supported    = 1,
+    .display_aspect_supported = 1,
+    .rewind_settings     = 1,
+    /* O buffer do engine (1 MiB) não comporta o estado deste jogo (1,2 MB): a opção se desligaria sozinha. */
+    .run_ahead_unsupported = 1,
+#ifdef RECOMP_LAUNCHER
+    .configure_launcher_settings = LauncherOpen,
+    .launcher_closed     = LauncherClosed,
 #endif
     /* Battery-backed SRAM shows the launcher's SAVES panel. Leave NULL for a
      * title without one. The path is exe-relative. */
