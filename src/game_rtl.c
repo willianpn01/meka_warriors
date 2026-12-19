@@ -51,9 +51,11 @@ void GameDrawPpuFrame(void)
 {
 #ifdef MW_WS_PROTO
     static unsigned frame;
-    mw_ws_frame(frame++);
-#endif
+    mw_ws_frame(frame);
+    if (!mw_ws_dump(frame++)) mw_ws_draw();
+#else
     snes_beam_frame_driver_draw_ppu_frame();
+#endif
 }
 
 void GameSessionReset(void)
