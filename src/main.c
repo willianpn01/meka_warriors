@@ -33,6 +33,7 @@
 #include "recomp_launcher.h"
 #endif
 #include "default_config.h"
+#include "mw_ptbr.h"
 
 void ChangeWindowScale(int scale_step);  /* do host do engine, sem cabeçalho */
 #include "snesrecomp_rom_identity.h"  /* generated from rom_identity.txt */
@@ -132,6 +133,16 @@ static void LauncherClosed(RecompLauncherCSettings *ls)
 }
 #endif
 
+/* Português: por enquanto só com a variável MW_PTBR=<arquivo .mwpt>. Sem ela, a ROM segue intacta. */
+static int PrepareRom(uint8_t **rom, size_t *size, const char *path)
+{
+    const char *arq = getenv("MW_PTBR");
+    (void)path;
+    if (arq && *arq && !mw_pt_carrega(rom, size, arq))
+        fprintf(stderr, "[ptbr] arquivo de tradução não serve: %s; seguindo em inglês\n", arq);
+    return 1;
+}
+
 static const SnesDesktopHostGame kGameHost = {
     .display_name        = "Metal Warriors",
     .window_title        = "Metal Warriors",
@@ -148,6 +159,7 @@ static const SnesDesktopHostGame kGameHost = {
     .before_run_frame    = BeforeRunFrame,
     /* Widescreen: opção do jogador, 4:3 por padrão. */
     .native_widescreen   = 1,
+    .prepare_rom         = PrepareRom,
     .prepare_frame       = PrepareFrame,
     .window_base_width   = WindowBaseWidth,
     /* Menu: o mesmo durante a partida (Ctrl+L ou Select+L3), filtros, proporção e rewind. */
