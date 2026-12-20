@@ -128,6 +128,12 @@ recomp_target_launcher_ui(MetalWarriorsSNESRecomp CONSOLE snes
 # project contributes no configuration (snesrecomp_codegen_host_autowire in
 # src/main.c). recomp-ui/src is on the include path because the host speaks
 # RecompLauncherCGameInfo.
+# Menu em português: os nossos arquivos entram no lugar de launcher_i18n.cpp e de launcher_imgui.cpp (que o nosso inclui),
+# sem mexer no submódulo.
+get_target_property(_mw_fontes MetalWarriorsSNESRecomp SOURCES)
+list(FILTER _mw_fontes EXCLUDE REGEX "/(launcher_i18n|launcher_imgui)\\.cpp$")
+set_property(TARGET MetalWarriorsSNESRecomp PROPERTY SOURCES ${_mw_fontes} src/mw_menu_ptbr.cpp src/mw_menu_tela.cpp)
+
 target_sources(MetalWarriorsSNESRecomp PRIVATE
     ${SNESRECOMP_ROOT}/host/snesrecomp_codegen_host.c)
 target_include_directories(MetalWarriorsSNESRecomp PRIVATE

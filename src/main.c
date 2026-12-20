@@ -33,6 +33,7 @@
 #include "recomp_launcher.h"
 #endif
 #include "default_config.h"
+#include "host_paths.h"
 #include "mw_ptbr.h"
 
 void ChangeWindowScale(int scale_step);  /* do host do engine, sem cabeçalho */
@@ -72,16 +73,48 @@ static void PrepareFrame(int drawable_w, int drawable_h, int *frame_w, int *fram
     last = *frame_w;
 }
 
+/* ---- idioma ----
+ * A tradução é um arquivo ao lado do programa (ptbr.mwpt); sem ele só há inglês e o menu não mostra a opção. A escolha
+ * fica em idioma.txt, também ao lado. MW_PTBR=<arquivo> usa esse arquivo e abre em português; MW_PTBR= (vazio) desliga
+ * tudo, como nos testes. */
+static bool s_portugues;
+
+static const char *TraducaoArquivo(void)
+{
+    static char ao_lado[1024];
+    const char *env = getenv("MW_PTBR");
+    if (env) return *env ? env : NULL;
+    if (!snesrecomp_exe_dir_path("ptbr.mwpt", ao_lado, sizeof ao_lado)) return NULL;
+    FILE *f = fopen(ao_lado, "rb");
+    if (!f) return NULL;
+    fclose(f);
+    return ao_lado;
+}
+
+static void IdiomaLe(void)
+{
+    char arq[1024], txt[8] = "";
+    if (!TraducaoArquivo()) return;
+    if (getenv("MW_PTBR")) { s_portugues = true; return; }
+    if (!snesrecomp_exe_dir_path("idioma.txt", arq, sizeof arq)) return;
+    FILE *f = fopen(arq, "r");
+    if (!f) return;
+    s_portugues = fgets(txt, sizeof txt, f) && !strncmp(txt, "pt-BR", 5);
+    fclose(f);
+}
+
 /* Diagnóstico: MW_WS_TOGGLE=<n> alterna o widescreen a cada n quadros, para testar a troca sem o menu. */
 static void BeforeRunFrame(void)
 {
     static int every = -1, n;
     if (every < 0) { const char *v = getenv("MW_WS_TOGGLE"); every = v ? atoi(v) : 0; }
     if (every > 0 && ++n % every == 0) g_config.widescreen = !g_config.widescreen;
+    mw_pt_idioma(s_portugues);
 }
 
 static void AfterConfig(void)
 {
+    IdiomaLe();
     /* Sem a chave no arquivo, o engine ligaria o widescreen sozinho. Aqui o padrão é 4:3. */
     if (!ConfigHasWidescreen()) g_config.widescreen = false;
     /* O padrão do engine (60 x 6 quadros) não existe no menu, que o trocaria por 50 x 15. 50 x 8 existe e guarda
@@ -103,6 +136,9 @@ static const struct { const char *label; int aspect, wide; } kPictures[] = {
 };
 enum { kNumPictures = sizeof kPictures / sizeof *kPictures };
 
+const char *const kMwIdiomas[2] = {"English", "Português (Brasil)"};
+extern int mw_menu_portugues;  /* mw_menu_ptbr.cpp */
+
 static void LauncherOpen(RecompLauncherCGameInfo *gi, RecompLauncherCSettings *ls)
 {
     static const char *labels[kNumPictures];
@@ -122,6 +158,11 @@ static void LauncherOpen(RecompLauncherCGameInfo *gi, RecompLauncherCSettings *l
         "4:3 is the original picture. 16:9 shows more of the stage on both sides in one-player missions; "
         "menus, cutscenes and HEAD TO HEAD stay in 4:3.";
     ls->aspect_index = pick;
+    if (TraducaoArquivo()) {
+        gi->language_labels = kMwIdiomas;
+        gi->num_languages = 2;
+        ls->language_index = mw_menu_portugues = s_portugues;
+    }
 }
 
 /* Antes de o host gravar as escolhas. */
@@ -130,15 +171,21 @@ static void LauncherClosed(RecompLauncherCSettings *ls)
     const int i = ls->aspect_index >= 0 && ls->aspect_index < kNumPictures ? ls->aspect_index : 0;
     g_config.widescreen = kPictures[i].wide != 0;
     ls->aspect_index = kPictures[i].aspect;
+    const bool pt = TraducaoArquivo() && ls->language_index == 1;
+    char arq[1024];
+    if (pt != s_portugues && !getenv("MW_PTBR") && snesrecomp_exe_dir_path("idioma.txt", arq, sizeof arq)) {
+        FILE *f = fopen(arq, "w");
+        if (f) { fputs(pt ? "pt-BR\n" : "en\n", f); fclose(f); }
+    }
+    s_portugues = pt;  /* o jogo troca no quadro seguinte (BeforeRunFrame) */
 }
 #endif
 
-/* Português: por enquanto só com a variável MW_PTBR=<arquivo .mwpt>. Sem ela, a ROM segue intacta. */
 static int PrepareRom(uint8_t **rom, size_t *size, const char *path)
 {
-    const char *arq = getenv("MW_PTBR");
+    const char *arq = TraducaoArquivo();
     (void)path;
-    if (arq && *arq && !mw_pt_carrega(rom, size, arq))
+    if (arq && !mw_pt_carrega(rom, size, arq))
         fprintf(stderr, "[ptbr] arquivo de tradução não serve: %s; seguindo em inglês\n", arq);
     return 1;
 }
