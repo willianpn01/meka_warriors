@@ -22,6 +22,8 @@ int snes_netplay_input_delay(void);
 void snes_netplay_apply_host_sync(void);
 void snes_netplay_set_sync_byte_hooks(void (*envia)(uint8_t[2]), void (*recebe)(const uint8_t[2]));
 void snes_osd_push(const char *msg, int duration_ms);
+int snes_netplay_local_slot(void);
+void mw_versus_vista(int jogador); /* mw_versus.h, incluído só por game_rtl.c */
 int snes_savestate_menu_is_open(void);
 extern int mw_avisos_portugues; /* mw_avisos.c */
 
@@ -188,6 +190,15 @@ void mw_rede_quadro(void) {
                          "confirmado episodios refeitos forks atraso t_us log_anterior_us\n");
     }
     teclas();
+    /* Cada lado vê o robô do próprio controle (lugar na sala = porta); fora da rede, tela dividida.
+     * MW_VERSUS_VISTA, dos testes, manda. */
+    static int vista = -1;
+    const char *fixa = getenv("MW_VERSUS_VISTA");
+    const int v = snes_netplay_active() ? snes_netplay_local_slot() : -1;
+    if ((!fixa || !*fixa) && v != vista) {
+        mw_versus_vista(vista = v);
+        fprintf(stderr, "[rede] quadro=%d vista=%d\n", snes_frame_counter, v);
+    }
     static int fim = -1;
     if (fim < 0) {
         const char *r = getenv("MW_SALA_RODADA"), *q = getenv("MW_SALA_FIM");
@@ -221,4 +232,18 @@ void mw_rede_quadro(void) {
             rede ? snes_netplay_rb_desync_count() : 0u, rede ? snes_netplay_input_delay() : 0,
             (unsigned long long)t, (unsigned long long)gasto);
     gasto = agora_us() - t;
+}
+
+void mw_rede_foto(void) {
+    static int ligado = -1;
+    if (ligado < 0) ligado = getenv("MW_NET_FOTO") != NULL;
+    /* O quadro refeito pelo rollback passa por aqui sem desenhar. */
+    if (!ligado || !g_ppu->renderBuffer || !PpuPixelsRequested()) return;
+    uint32_t h = 2166136261u;
+    for (int y = 0; y < 224; y++) {
+        const uint8_t *l = g_ppu->renderBuffer + (size_t)y * g_ppu->renderPitch + (size_t)g_ppu->extraLeftRight * 4;
+        for (int x = 0; x < 1024; x++) h = (h ^ l[x]) * 16777619u;
+    }
+    fprintf(stderr, "[foto] quadro=%d img=%08x wram=%08x 1eb2=%d\n", snes_frame_counter, h,
+            crc32_compute(g_ram, 0x20000), g_ram[0x1eb2] | g_ram[0x1eb3] << 8);
 }

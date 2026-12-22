@@ -38,6 +38,11 @@
 #include "config.h"
 #include "mw_widescreen.h"
 #include "mw_versus.h"
+#ifdef MW_NETPLAY
+#include "mw_rede.h"
+#else
+#define mw_rede_foto() ((void)0)
+#endif
 
 void GameRunOneFrame(void)
 {
@@ -54,11 +59,13 @@ void GameDrawPpuFrame(void)
     if (!g_config.widescreen || !g_ppu->extraLeftRight) {
         if (mv_vista() >= 0) mw_versus_draw(frame - 1);
         else snes_beam_frame_driver_draw_ppu_frame();
+        mw_rede_foto();
         return;
     }
     mw_ws_frame(frame - 1);
     if (mv_vista() >= 0 && mw_w(0x1eb2)) mw_versus_draw(frame - 1);  /* no versus o widescreen fica em 4:3 */
     else if (!mw_ws_dump(frame - 1)) mw_ws_draw();
+    mw_rede_foto();
 }
 
 static void GameStateLoaded(uint32_t version)
