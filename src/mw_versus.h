@@ -9,7 +9,7 @@
  * Linha R do quadro novo mostra o mundo em y0+R+1; a linha r da metade nativa fica na linha r+off. */
 #include <time.h>
 
-enum { kMvView = 208, kMvHalf = 104, kMvP2Line = 120, kMvBarLine = 104, kMvBarH = 16, kMvMax = 320, kMvRing = 8 };
+enum { kMvView = 208, kMvHalf = 104, kMvP2Line = 120, kMvBarLine = 104, kMvBarH = 16, kMvMax = 320, kMvRing = 64 };
 typedef struct { int16_t x[2], y[2]; uint16_t attr, gfx; uint8_t shot; } MvPiece;
 /* tela: há texto preso à tela (resultado: menu numa metade, "wins" na outra); aí vale o quadro original. */
 typedef struct { uint32_t hash; int n; bool ok, tela; MvPiece p[kMvMax]; } MvList;
@@ -35,6 +35,7 @@ static void mv_add(MvPiece m) {
     for (int k = 0; k < 2; k++)
         v |= m.x[k] > -16 && m.x[k] < 256 && m.y[k] > -16 - kMvHalf && m.y[k] < kMvView;
     if (v && s_mv_next.n < kMvMax) s_mv_next.p[s_mv_next.n++] = m;
+    s_mv_built = true;  /* montagem que atravessa um NMI: o seguinte leva a lista completa */
 }
 /* Início da montagem: lista nova. */
 static void mv_build_hook(CpuState *cpu, uint32_t pc24) {
@@ -99,6 +100,8 @@ static void mv_oam_hook(CpuState *cpu, uint32_t pc24) {
 /* Estado carregado: a lista em montagem é de outra linha do tempo. As guardadas continuam valendo pela soma. */
 static void mv_forget(void) {
     s_mv_built = false;
+    s_mv_next.n = 0;
+    s_mv_next.tela = false;
     s_mv_shown = NULL;
 }
 static void mv_enable(void) {
