@@ -132,7 +132,15 @@ recomp_target_launcher_ui(MetalWarriorsSNESRecomp CONSOLE snes
 # sem mexer no submódulo.
 get_target_property(_mw_fontes MetalWarriorsSNESRecomp SOURCES)
 list(FILTER _mw_fontes EXCLUDE REGEX "/(launcher_i18n|launcher_imgui)\\.cpp$")
-set_property(TARGET MetalWarriorsSNESRecomp PROPERTY SOURCES ${_mw_fontes} src/mw_menu_ptbr.cpp src/mw_menu_tela.cpp)
+set_property(TARGET MetalWarriorsSNESRecomp PROPERTY SOURCES ${_mw_fontes} src/mw_menu_ptbr.cpp src/mw_menu_tela.cpp src/mw_avisos.c)
+# Avisos em português: mw_avisos.h entra antes dos dois arquivos do engine que os desenham.
+if(MSVC)
+    set(_mw_inclui "/FI${CMAKE_SOURCE_DIR}/src/mw_avisos.h")
+else()
+    set(_mw_inclui -include "${CMAKE_SOURCE_DIR}/src/mw_avisos.h")
+endif()
+set_source_files_properties(${SNESRECOMP_ROOT}/runner/src/snes_savestate_menu.c ${SNESRECOMP_ROOT}/runner/src/snes_rewind.c
+    PROPERTIES COMPILE_OPTIONS "${_mw_inclui}")
 
 target_sources(MetalWarriorsSNESRecomp PRIVATE
     ${SNESRECOMP_ROOT}/host/snesrecomp_codegen_host.c)

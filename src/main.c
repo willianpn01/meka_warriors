@@ -78,6 +78,7 @@ static void PrepareFrame(int drawable_w, int drawable_h, int *frame_w, int *fram
  * fica em idioma.txt, também ao lado. MW_PTBR=<arquivo> usa esse arquivo e abre em português; MW_PTBR= (vazio) desliga
  * tudo, como nos testes. */
 static bool s_portugues;
+extern int mw_avisos_portugues;  /* mw_avisos.c */
 
 static const char *TraducaoArquivo(void)
 {
@@ -110,6 +111,7 @@ static void BeforeRunFrame(void)
     if (every < 0) { const char *v = getenv("MW_WS_TOGGLE"); every = v ? atoi(v) : 0; }
     if (every > 0 && ++n % every == 0) g_config.widescreen = !g_config.widescreen;
     mw_pt_idioma(s_portugues);
+    mw_avisos_portugues = s_portugues;
 }
 
 static void AfterConfig(void)
