@@ -37,10 +37,12 @@
 #include "beam_frame_driver.h"
 #include "config.h"
 #include "mw_widescreen.h"
+#include "mw_versus.h"
 
 void GameRunOneFrame(void)
 {
     mw_ws_enable(g_config.widescreen);
+    mv_enable();
     snes_beam_frame_driver_run_frame();
 }
 
@@ -50,17 +52,20 @@ void GameDrawPpuFrame(void)
     frame++;
     /* extraLeftRight vem da largura pedida em prepare_frame (main.c); 0 = 4:3. */
     if (!g_config.widescreen || !g_ppu->extraLeftRight) {
-        snes_beam_frame_driver_draw_ppu_frame();
+        if (mv_vista() >= 0) mw_versus_draw(frame - 1);
+        else snes_beam_frame_driver_draw_ppu_frame();
         return;
     }
     mw_ws_frame(frame - 1);
-    if (!mw_ws_dump(frame - 1)) mw_ws_draw();
+    if (mv_vista() >= 0 && mw_w(0x1eb2)) mw_versus_draw(frame - 1);  /* no versus o widescreen fica em 4:3 */
+    else if (!mw_ws_dump(frame - 1)) mw_ws_draw();
 }
 
 static void GameStateLoaded(uint32_t version)
 {
     snes_beam_frame_driver_state_loaded(version);
     if (g_config.widescreen) mw_ws_forget();
+    mv_forget();
 }
 
 void GameSessionReset(void)
