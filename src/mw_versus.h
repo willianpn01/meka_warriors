@@ -11,7 +11,8 @@
 
 enum { kMvView = 208, kMvHalf = 104, kMvP2Line = 120, kMvBarLine = 104, kMvBarH = 16, kMvMax = 320, kMvRing = 8 };
 typedef struct { int16_t x[2], y[2]; uint16_t attr, gfx; uint8_t shot; } MvPiece;
-typedef struct { uint32_t hash; int n; bool ok; MvPiece p[kMvMax]; } MvList;
+/* tela: há texto preso à tela (resultado: menu numa metade, "wins" na outra); aí vale o quadro original. */
+typedef struct { uint32_t hash; int n; bool ok, tela; MvPiece p[kMvMax]; } MvList;
 
 static int s_mv_vista = -2;                  /* -2 = ainda não lido do ambiente */
 static MvList s_mv_next, s_mv_ring[kMvRing];
@@ -39,6 +40,7 @@ static void mv_add(MvPiece m) {
 static void mv_build_hook(CpuState *cpu, uint32_t pc24) {
     (void)cpu; (void)pc24;
     s_mv_next.n = 0;
+    s_mv_next.tela = false;
     s_mv_built = true;
 }
 /* Uma peça, antes dos cortes das duas câmeras. [$82] = dx, dy, attr, gfx; $9C = palavra da OAM já com os flips. */
@@ -50,6 +52,9 @@ static void mv_piece_hook(CpuState *cpu, uint32_t pc24) {
     int dx = (int16_t)(rec[0] | rec[1] << 8), dy = (int16_t)(rec[2] | rec[3] << 8);
     if (fx) dx = -dx - 16;
     if (fy) dy = -dy - 16;
+    /* Objeto preso à tela (flag $4000): o mesmo X nas duas câmeras, e o montador o tira de uma delas com Y = $FF00.
+     * Só o Y não basta: um objeto 256 px acima de uma câmera dá o mesmo valor. */
+    s_mv_next.tela |= mw_w(0x86) == mw_w(0x8a) && (mw_w(0x88) == 0xff00 || mw_w(0x8c) == 0xff00);
     MvPiece m = {.attr = mw_w(0x9c), .gfx = (uint16_t)(rec[6] | rec[7] << 8)};
     for (int k = 0; k < 2; k++) {
         m.x[k] = (int16_t)(dx + mw_w(k ? 0x8a : 0x86));
@@ -79,6 +84,7 @@ static void mv_oam_hook(CpuState *cpu, uint32_t pc24) {
     if (s_mv_built) {
         MvList *l = &s_mv_ring[s_mv_ringpos = (s_mv_ringpos + 1) % kMvRing];
         l->n = s_mv_next.n;
+        l->tela = s_mv_next.tela;
         memcpy(l->p, s_mv_next.p, sizeof *l->p * (size_t)l->n);
         l->hash = h; l->ok = true;
         s_mv_shown = l;
@@ -206,7 +212,7 @@ static void mw_versus_draw(unsigned frame) {
     if (log) clock_gettime(CLOCK_MONOTONIC, &t0);
     const int pitch = mw_w(0x42b5) - mw_w(0x42b3);
     const int line0 = k ? kMvP2Line + 1 : 1;
-    if (p->renderBuffer && mw_w(0x1eb2) && s_mv_shown && o.first == 4 && o.bar == kMvBarH && pitch >= 34 &&
+    if (p->renderBuffer && mw_w(0x1eb2) && s_mv_shown && !s_mv_shown->tela && o.first == 4 && o.bar == kMvBarH && pitch >= 34 &&
         pitch <= 0x2000 && !(o.snap.bgXsc[0] & 3)) {
         s_mw_pitch = (uint32_t)pitch / 2;
         match = mv_find(&o.snap, mw_w(k ? 0x1e1a : 0x1e16), mw_w(k ? 0x1e1c : 0x1e18), line0, &bx, &by);
@@ -253,8 +259,8 @@ static void mw_versus_draw(unsigned frame) {
     }
     if (log) {
         clock_gettime(CLOCK_MONOTONIC, &t1);
-        fprintf(stderr, "mw_vs f%u vista=%d on=%d match=%d first=%d bar=%d pecas=%d obj=%d off=%d x0=%d y0=%d tile=%d,%d cam=%u,%u ms=%.3f\n",
-                frame, k, on, match, o.first, o.bar, s_mv_shown ? s_mv_shown->n : -1, nobj, off, wx, y0, bx, by,
+        fprintf(stderr, "mw_vs f%u vista=%d on=%d match=%d first=%d bar=%d pecas=%d tela=%d obj=%d off=%d x0=%d y0=%d tile=%d,%d cam=%u,%u ms=%.3f\n",
+                frame, k, on, match, o.first, o.bar, s_mv_shown ? s_mv_shown->n : -1, s_mv_shown && s_mv_shown->tela, nobj, off, wx, y0, bx, by,
                 mw_w(k ? 0x1e1a : 0x1e16), mw_w(k ? 0x1e1c : 0x1e18),
                 (t1.tv_sec - t0.tv_sec) * 1e3 + (t1.tv_nsec - t0.tv_nsec) / 1e6);
     }
