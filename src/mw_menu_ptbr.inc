@@ -32,7 +32,7 @@
     {"4:3 is the original picture. 16:9 shows more of the stage on both sides in one-player missions; "
      "menus, cutscenes and HEAD TO HEAD stay in 4:3.",
      "4:3 é a imagem original. 16:9 mostra mais da fase dos dois lados nas missões de um jogador; menus, cenas e "
-     "HEAD TO HEAD continuam em 4:3."},
+     "DOIS JOGADORES continuam em 4:3."},
     {"Linear filtering", "Suavizar pixels"}, {"Affine background smoothing", "Suavizar fundos que giram"},
     {"Frame blending", "Misturar quadros"},
     {"Average each frame with the previous one.\nSteadies alternate-frame flicker transparency\n(thrusters, explosions) as a CRT would; costs a\nlittle motion ghosting.",

@@ -11,7 +11,11 @@
  * de uma fala continua certo, mesmo aberto no outro idioma.
  *
  * Letras acentuadas: nas cenas entram em tiles vazios da fonte, na cópia da ROM; nas outras telas, direto em posições
- * livres da VRAM quando o texto começa. */
+ * livres da VRAM quando o texto começa.
+ *
+ * Desenhos (work/tools/ptbr_desenhos.py): os títulos feitos de sprites têm quadros novos, também nos bancos extras; o
+ * ponteiro é trocado na hora de desenhar e o do objeto fica o original. As peças novas usam índices de $D00 em diante, que
+ * no jogo cairiam em dados de som, e o envio à VRAM as busca nos bancos extras. Os do fundo são remendos na ROM. */
 #include "snes/interp_bridge.h"
 #include "snes/ppu.h"
 #include "common_rtl.h"
@@ -32,7 +36,8 @@ static MwPtJanela *s_pt_jan;
 static MwPtTroca *s_pt_tro;
 static MwPtTile *s_pt_til;
 static MwPtRemendo *s_pt_rem;
-static uint32_t s_pt_njan, s_pt_ntro, s_pt_ntil, s_pt_nrem;
+static MwPtTroca *s_pt_qua;                                             /* quadro de sprite -> banco e endereço novos */
+static uint32_t s_pt_njan, s_pt_ntro, s_pt_ntil, s_pt_nrem, s_pt_nqua, s_pt_pecas;
 static bool s_pt_on;
 
 static uint32_t mw_pt_w(uint32_t a) { return g_ram[a & 0xffff] | (uint32_t)g_ram[(a + 1) & 0xffff] << 8; }
@@ -116,10 +121,25 @@ static void mw_pt_versus_le(CpuState *cpu, uint32_t pc24) {  /* LDA ($44); a ins
     cpu->A = (uint16_t)(t[0] | t[1] << 8);
     interp_bridge_pre_opcode_redirect(pc24 + 2);
 }
+/* ---- desenhos ---- */
+static void mw_pt_quadro(CpuState *cpu, uint32_t pc24) {  /* RTS, com $82/$84 já conferidos: quadro do objeto da vez */
+    (void)cpu; (void)pc24;
+    const uint32_t a = mw_pt_w(0x82), b = g_ram[0x84];
+    if (!s_pt_on || a < 0x8000 || (b & 0x7e) != 0x30) return;  /* os quadros trocados estão nos bancos B0 e B1 */
+    const uint32_t pos = (b & 0x7f) << 15 | (a & 0x7fff);
+    for (uint32_t i = 0; i < s_pt_nqua; i++)
+        if (s_pt_qua[i].pos == pos) { mw_pt_s(0x82, s_pt_qua[i].novo); g_ram[0x84] = (uint8_t)(s_pt_qua[i].novo >> 16); return; }
+}
+static void mw_pt_peca(CpuState *cpu, uint32_t pc24) {  /* STA $1754,Y: A = banco da peça que vai para a VRAM */
+    (void)pc24;
+    const uint32_t b = cpu->A & 0xffu;
+    if (b >= 0xad && b < 0xb0) cpu->A = (uint16_t)((cpu->A & 0xff00) | (s_pt_pecas + b - 0xad));
+}
 static const struct { uint32_t pc; InterpPreOpcodeHook fn; } kPtGanchos[] = {
     {0x80c532, mw_pt_cena}, {0x80c4c4, mw_pt_cena_banco}, {0x80c507, mw_pt_cena_banco}, {0x80e995, mw_pt_longo},
     {0x80ea25, mw_pt_radio_cor}, {0x80ea5b, mw_pt_longo}, {0x80ccf2, mw_pt_versus}, {0x80cd05, mw_pt_versus_le}, {0x80cd1f, mw_pt_versus_le},
-    {0x80cd3f, mw_pt_versus_le}};
+    {0x80cd3f, mw_pt_versus_le},
+    {0x808772, mw_pt_quadro}, {0x808870, mw_pt_quadro}, {0x808b9f, mw_pt_peca}};
 
 static bool mw_pt_tem(void) { return s_pt_nrem != 0; }
 /* Só entre quadros. O texto que já está na tela fica como está; o próximo sai no idioma novo. */
@@ -133,22 +153,24 @@ static void mw_pt_idioma(bool portugues) {
 }
 /* Devolve 0 se o arquivo não serve; a ROM recebida continua como estava. */
 static int mw_pt_carrega(uint8_t **rom, size_t *size, const char *arq) {
-    uint32_t h[5], par[2];
+    uint32_t h[7], par[2];
     char id[8];
     FILE *f = fopen(arq, "rb");
     uint8_t *r = NULL;
     const size_t base = *size;
     if (!f) return 0;
-    if (fread(id, 1, 8, f) != 8 || memcmp(id, "MWPT0002", 8) || fread(h, 4, 5, f) != 5) goto erro;
-    if (h[0] < base || h[0] > 0x400000 || h[1] > 16 || h[2] > 4096 || h[3] > 256 || h[4] > 4096) goto erro;
+    if (fread(id, 1, 8, f) != 8 || memcmp(id, "MWPT0003", 8) || fread(h, 4, 7, f) != 7) goto erro;
+    if (h[0] < base || h[0] > 0x400000 || h[1] > 16 || h[2] > 4096 || h[3] > 256 || h[4] > 4096 || h[5] > 256) goto erro;
     s_pt_jan = calloc(h[1] + 1, sizeof *s_pt_jan); s_pt_tro = calloc(h[2] + 1, sizeof *s_pt_tro);
     s_pt_til = calloc(h[3] + 1, sizeof *s_pt_til); s_pt_rem = calloc(h[4] + 1, sizeof *s_pt_rem);
+    s_pt_qua = calloc(h[5] + 1, sizeof *s_pt_qua);
     r = calloc(1, h[0]);
-    if (!r || !s_pt_jan || !s_pt_tro || !s_pt_til || !s_pt_rem) goto erro;
+    if (!r || !s_pt_jan || !s_pt_tro || !s_pt_til || !s_pt_rem || !s_pt_qua) goto erro;
     memcpy(r, *rom, base);
     if (fread(s_pt_jan, sizeof *s_pt_jan, h[1], f) != h[1] || fread(s_pt_tro, sizeof *s_pt_tro, h[2], f) != h[2] ||
-        fread(s_pt_til, sizeof *s_pt_til, h[3], f) != h[3]) goto erro;
-    s_pt_njan = h[1]; s_pt_ntro = h[2]; s_pt_ntil = h[3];
+        fread(s_pt_til, sizeof *s_pt_til, h[3], f) != h[3] ||
+        fread(s_pt_qua, sizeof *s_pt_qua, h[5], f) != h[5]) goto erro;
+    s_pt_njan = h[1]; s_pt_ntro = h[2]; s_pt_ntil = h[3]; s_pt_nqua = h[5]; s_pt_pecas = h[6];
     for (uint32_t i = 0; i < h[2]; i++) if (!mw_pt_janela(s_pt_tro[i].pos >> 15)) goto erro;
     for (uint32_t i = 0; i < h[3]; i++) if (s_pt_til[i].n > 32) goto erro;
     for (uint32_t i = 0; i < h[4]; i++) {
@@ -174,6 +196,6 @@ erro:
     fclose(f); free(r);
     for (size_t i = 0; i < sizeof kPtGanchos / sizeof *kPtGanchos; i++)
         interp_bridge_remove_pre_opcode_hook(kPtGanchos[i].pc, kPtGanchos[i].fn);
-    s_pt_njan = s_pt_ntro = s_pt_ntil = s_pt_nrem = 0;
+    s_pt_njan = s_pt_ntro = s_pt_ntil = s_pt_nrem = s_pt_nqua = 0;
     return 0;
 }
