@@ -21,6 +21,27 @@ uint32_t snes_netplay_rb_desync_count(void);
 int snes_netplay_input_delay(void);
 void snes_netplay_apply_host_sync(void);
 void snes_netplay_set_sync_byte_hooks(void (*envia)(uint8_t[2]), void (*recebe)(const uint8_t[2]));
+void snes_osd_push(const char *msg, int duration_ms);
+int snes_savestate_menu_is_open(void);
+extern int mw_avisos_portugues; /* mw_avisos.c */
+
+/* ---- sair da partida ----
+ * O engine encerra o versus para os dois no primeiro Esc. Aqui é preciso apertar duas vezes em 3 s. */
+static bool filtra_esc(void *dados, SDL_Event *e) {
+    static Uint64 ate;
+    (void)dados;
+    if (e->type != SDL_EVENT_KEY_DOWN || e->key.key != SDLK_ESCAPE || !snes_netplay_active() ||
+        snes_savestate_menu_is_open())
+        return true;
+    if (e->key.repeat) return false;
+    const Uint64 agora = SDL_GetTicks();
+    if (agora < ate) { fprintf(stderr, "[sala] Esc confirmado: saindo da partida\n"); return true; }
+    ate = agora + 3000;
+    fprintf(stderr, "[sala] Esc: esperando confirmação\n");
+    snes_osd_push(mw_avisos_portugues ? "Aperte ESC de novo para sair da partida"
+                                      : "Press ESC again to leave the match", 3000);
+    return false;
+}
 
 /* O estado deste jogo passa de 1 MiB, a folga que o engine reserva para um snapshot. Sem isto nenhum snapshot do
  * rollback é gravado e a primeira previsão errada separa os dois lados para sempre. */
@@ -44,6 +65,7 @@ bool mw_rede_idioma(bool local) {
 void mw_rede_inicia(void) {
     RtlSetStateExtraBound(folga_do_estado);
     snes_netplay_set_sync_byte_hooks(idioma_envia, idioma_recebe);
+    SDL_SetEventFilter(filtra_esc, NULL);
 }
 
 /* ---- controle roteirizado ----
@@ -98,7 +120,11 @@ static void teclas(void) {
     static const char *lista;
     static int lido, solta_em;
     static SDL_Event solta;
-    if (!lido) { lido = 1; lista = getenv("MW_NET_TECLAS"); }
+    if (!lido) {
+        lido = 1;
+        const char *r = getenv("MW_SALA_RODADA");
+        lista = r && atoi(r) > 1 ? NULL : getenv("MW_NET_TECLAS"); /* só na primeira partida */
+    }
     if (solta_em && snes_frame_counter >= solta_em) { SDL_PushEvent(&solta); solta_em = 0; }
     int q, n;
     char nome[32];
@@ -152,12 +178,27 @@ void mw_rede_quadro(void) {
         const char *arq = getenv("MW_NET_LOG"), *f = getenv("MW_NET_FORK"), *c = getenv("MW_NET_CUSTO");
         fork_em = f ? atoi(f) : -1;
         mede = c && atoi(c);
+        /* Depois de uma partida o jogo reabre em outro processo: a revanche vai para <arq>.2 (mw_sala.c). */
+        const char *r = getenv("MW_SALA_RODADA");
+        char nome[1024];
+        if (arq && r && atoi(r) > 1) { snprintf(nome, sizeof nome, "%s.%s", arq, r); arq = nome; }
         ligado = arq && *arq && (log = fopen(arq, "w")) != NULL;
         if (ligado)
             fprintf(log, "# quadro entradas wram vram cgram oam cpu apu ppu dma cart 1eb2 cam1x cam1y cam2x cam2y "
                          "confirmado episodios refeitos forks atraso t_us log_anterior_us\n");
     }
     teclas();
+    static int fim = -1;
+    if (fim < 0) {
+        const char *r = getenv("MW_SALA_RODADA"), *q = getenv("MW_SALA_FIM");
+        fim = r && atoi(r) > 1 && q ? atoi(q) : 0;
+    }
+    if (fim && snes_frame_counter == fim) {
+        SDL_Event sai;
+        memset(&sai, 0, sizeof sai);
+        sai.type = SDL_EVENT_QUIT;
+        SDL_PushEvent(&sai);
+    }
     if (snes_frame_counter == fork_em) g_ram[0x1ffff] ^= 1;
     if (mede && snes_frame_counter % 100 == 0) custo();
     if (!ligado) return;

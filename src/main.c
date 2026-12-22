@@ -37,6 +37,7 @@
 #include "mw_ptbr.h"
 #ifdef MW_NETPLAY
 #include "mw_rede.h"
+#include "mw_sala.h"
 #endif
 
 void ChangeWindowScale(int scale_step);  /* do host do engine, sem cabeçalho */
@@ -94,6 +95,10 @@ static const char *TraducaoArquivo(void)
     fclose(f);
     return ao_lado;
 }
+
+#ifdef MW_NETPLAY
+const char *mw_traducao_arquivo(void) { return TraducaoArquivo(); }  /* entra na identidade de rede */
+#endif
 
 static void IdiomaLe(void)
 {
@@ -175,6 +180,9 @@ static void LauncherOpen(RecompLauncherCGameInfo *gi, RecompLauncherCSettings *l
         gi->num_languages = 2;
         ls->language_index = mw_menu_portugues = s_portugues;
     }
+#ifdef MW_NETPLAY
+    mw_sala_menu(gi, ls);
+#endif
 }
 
 /* Antes de o host gravar as escolhas. */
@@ -222,6 +230,8 @@ static const SnesDesktopHostGame kGameHost = {
     .prepare_frame       = PrepareFrame,
 #ifdef MW_NETPLAY
     .on_machine_ready    = mw_rede_inicia,
+    /* 1,5 s (o padrão) derruba a partida num engasgo de internet doméstica. */
+    .netplay_peer_timeout_ms = 5000,
 #endif
     .window_base_width   = WindowBaseWidth,
     /* Menu: o mesmo durante a partida (Ctrl+L ou Select+L3), filtros, proporção e rewind. */
@@ -245,5 +255,8 @@ static const SnesDesktopHostGame kGameHost = {
 #endif
 int main(int argc, char **argv)
 {
+#ifdef MW_NETPLAY
+    mw_sala_ambiente();
+#endif
     return snesrecomp_desktop_main(&kGameHost, argc, argv);
 }

@@ -11,11 +11,17 @@
 extern "C" {
 extern const char *const kMwIdiomas[2];
 int mw_menu_portugues;
+#ifdef MW_NETPLAY
+int mw_menu_convidado;  /* mw_sala.c: servidor próprio, sem login */
+#endif
 }
 
 static const std::unordered_map<std::string, const char *> &tabela() {
     static const std::unordered_map<std::string, const char *> t = {
 #include "mw_menu_ptbr.inc"
+#ifdef MW_NETPLAY
+#include "mw_menu_rede.inc"
+#endif
     };
     return t;
 }
@@ -26,6 +32,16 @@ const char *launcher_i18n_text(const char *en) {
     if (!en) return "";
     /* A linha "Language" desenha por aqui o idioma escolhido, a cada quadro: é assim que o menu muda na hora. */
     for (int i = 0; i < 2; i++) if (en == kMwIdiomas[i]) { mw_menu_portugues = i; return en; }
+#ifdef MW_NETPLAY
+    /* Textos que mudam conforme o servidor e a recusa de versão, que o inglês também precisa explicar. */
+    if (mw_menu_convidado) {
+        if (!std::strcmp(en, "Signed in as")) return mw_menu_portugues ? "Jogando como convidado:" : "Playing as a guest:";
+        if (!std::strcmp(en, "Online play requires Discord sign-in. Sign-in is currently unavailable."))
+            return mw_menu_portugues ? "Salas num servidor próprio, sem login." : "Rooms on your own server, no sign-in.";
+    }
+    if (!mw_menu_portugues && !std::strcmp(en, "Game version does not match the lobby."))
+        return "This room uses another game version or another ptbr.mwpt file.";
+#endif
     if (!mw_menu_portugues) return en;
     const auto i = tabela().find(en);
     if (i != tabela().end()) return i->second;

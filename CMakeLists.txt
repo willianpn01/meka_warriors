@@ -148,13 +148,28 @@ target_include_directories(MetalWarriorsSNESRecomp PRIVATE
     ${SNESRECOMP_ROOT}/host
     ${RECOMP_UI_ROOT}/src)
 
-# Versus on-line (delay-sync e rollback). Desligado por padrão: o build normal não muda. ICE (internet) fica de fora.
+# Versus on-line (delay-sync e rollback). Desligado por padrão: o build normal não muda.
+# Salas pela internet precisam também de -DSNESRECOMP_NET_ICE=ON (baixa a libjuice).
 option(MW_NETPLAY "Liga o netplay do engine" OFF)
 if(MW_NETPLAY)
     snesrecomp_enable_recomp_net(MetalWarriorsSNESRecomp)
-    target_sources(MetalWarriorsSNESRecomp PRIVATE src/mw_rede.c)
+    target_sources(MetalWarriorsSNESRecomp PRIVATE src/mw_rede.c src/mw_sala.c)
     target_compile_definitions(MetalWarriorsSNESRecomp PRIVATE MW_NETPLAY=1)
     # mw_rede.c entra na frente da leitura do teclado (controle roteirizado nos testes; GNU ld).
-    target_link_options(MetalWarriorsSNESRecomp PRIVATE -Wl,--wrap=keybinds_read_player_desktop)
+    target_link_options(MetalWarriorsSNESRecomp PRIVATE -Wl,--wrap=keybinds_read_player_desktop
+        -Wl,--wrap=snesrecomp_netplay_build_digest -Wl,--wrap=recomp_launcher_run_window)
+    # Identidade de rede (igual no Linux e no Windows). Roda a cada build; só regrava o cabeçalho se mudar.
+    # Aumente MW_PROTOCOLO quando uma mudança fora dos fontes resumidos tornar duas cópias incompatíveis.
+    if(NOT DEFINED MW_PROTOCOLO)
+        set(MW_PROTOCOLO 1)
+    endif()
+    add_custom_target(mw_identidade
+        COMMAND ${CMAKE_COMMAND} "-DRAIZ=${CMAKE_SOURCE_DIR}" "-DMOTOR=${SNESRECOMP_ROOT}" "-DUI=${RECOMP_UI_ROOT}"
+            "-DPROTOCOLO=${MW_PROTOCOLO}" "-DCAMINHO=${SNESRECOMP_ENGINE_PATH}"
+            "-DSAIDA=${CMAKE_BINARY_DIR}/mw_identidade.h" -P "${CMAKE_SOURCE_DIR}/cmake/identidade.cmake"
+        BYPRODUCTS "${CMAKE_BINARY_DIR}/mw_identidade.h" VERBATIM)
+    add_dependencies(MetalWarriorsSNESRecomp mw_identidade)
+    set_source_files_properties(src/mw_sala.c PROPERTIES OBJECT_DEPENDS "${CMAKE_BINARY_DIR}/mw_identidade.h")
+    target_include_directories(MetalWarriorsSNESRecomp PRIVATE ${CMAKE_BINARY_DIR})
 endif()
 # No multitap: two seats, one controller per port.
