@@ -148,5 +148,13 @@ target_include_directories(MetalWarriorsSNESRecomp PRIVATE
     ${SNESRECOMP_ROOT}/host
     ${RECOMP_UI_ROOT}/src)
 
-# Netplay is not built into this target.
+# Versus on-line (delay-sync e rollback). Desligado por padrão: o build normal não muda. ICE (internet) fica de fora.
+option(MW_NETPLAY "Liga o netplay do engine" OFF)
+if(MW_NETPLAY)
+    snesrecomp_enable_recomp_net(MetalWarriorsSNESRecomp)
+    target_sources(MetalWarriorsSNESRecomp PRIVATE src/mw_rede.c)
+    target_compile_definitions(MetalWarriorsSNESRecomp PRIVATE MW_NETPLAY=1)
+    # mw_rede.c entra na frente da leitura do teclado (controle roteirizado nos testes; GNU ld).
+    target_link_options(MetalWarriorsSNESRecomp PRIVATE -Wl,--wrap=keybinds_read_player_desktop)
+endif()
 # No multitap: two seats, one controller per port.

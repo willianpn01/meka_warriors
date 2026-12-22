@@ -35,6 +35,9 @@
 #include "default_config.h"
 #include "host_paths.h"
 #include "mw_ptbr.h"
+#ifdef MW_NETPLAY
+#include "mw_rede.h"
+#endif
 
 void ChangeWindowScale(int scale_step);  /* do host do engine, sem cabeçalho */
 #include "snesrecomp_rom_identity.h"  /* generated from rom_identity.txt */
@@ -110,8 +113,15 @@ static void BeforeRunFrame(void)
     static int every = -1, n;
     if (every < 0) { const char *v = getenv("MW_WS_TOGGLE"); every = v ? atoi(v) : 0; }
     if (every > 0 && ++n % every == 0) g_config.widescreen = !g_config.widescreen;
+#ifdef MW_NETPLAY
+    mw_pt_idioma(mw_rede_idioma(s_portugues));
+#else
     mw_pt_idioma(s_portugues);
+#endif
     mw_avisos_portugues = s_portugues;
+#ifdef MW_NETPLAY
+    mw_rede_quadro();
+#endif
 }
 
 static void AfterConfig(void)
@@ -210,6 +220,9 @@ static const SnesDesktopHostGame kGameHost = {
     .native_widescreen   = 1,
     .prepare_rom         = PrepareRom,
     .prepare_frame       = PrepareFrame,
+#ifdef MW_NETPLAY
+    .on_machine_ready    = mw_rede_inicia,
+#endif
     .window_base_width   = WindowBaseWidth,
     /* Menu: o mesmo durante a partida (Ctrl+L ou Select+L3), filtros, proporção e rewind. */
     .in_game_launcher    = 1,
