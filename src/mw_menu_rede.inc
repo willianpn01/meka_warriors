@@ -114,7 +114,10 @@
 {"Port", "Porta"},
 {"No response from that IP:port. Check the host is in the LAN waiting room, UDP is forwarded, and the firewall allows the game port.", "Nada respondeu nesse IP e porta. Confira se a sala está aberta, a porta UDP liberada e o firewall."},
 {"Could not join (lobby full, already started, or game/version mismatch).", "Não deu para entrar: sala cheia, partida já começada, ou versão ou ptbr.mwpt diferente."},
-{"Lobby server URL", "Endereço do servidor de salas"},
+{"Lobby server URL", "Servidor de salas (trocar: servidor.txt)"},
+{"bad_password", "senha errada"},
+{"lobby_full", "a sala está cheia"},
+{"View Mods", "Ver mods"},
 /* Erros */
 {"That password can't be used. Use a shorter one without control characters.", "Essa senha não serve. Use uma mais curta, sem símbolos especiais."},
 {"Need two players before starting.", "Faltam dois jogadores para começar."},

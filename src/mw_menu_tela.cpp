@@ -43,7 +43,8 @@ template <class... A> inline void mw_TextColored(const ImVec4 &c, const char *f,
 #ifdef MW_NETPLAY
 /* O menu não apaga o "conectando" depois que conecta. */
 inline void mw_TextColored(const ImVec4 &c, const char *f, char *a) {
-    if (std::strcmp(a, "Connecting to lobby server…") || !mw_sala_conectado()) TextColored(c, mwpt::t(f), mwpt::t(a));
+    /* mw_snprintf já guardou o aviso traduzido */
+    if (std::strcmp(a, mwpt::t("Connecting to lobby server…")) || !mw_sala_conectado()) TextColored(c, mwpt::t(f), mwpt::t(a));
 }
 #endif
 inline void mw_TextUnformatted(const char *s, const char *fim = nullptr) { TextUnformatted(fim ? s : mwpt::t(s), fim); }
@@ -58,14 +59,17 @@ inline bool mw_InputTextWithHint(const char *id, const char *dica, char *b, size
 #ifdef MW_NETPLAY
 /* As telas de rede usam também campos, colunas e janelas com título. */
 /* launcher_model.c enche o nome sugerido da sala antes de passar por aqui. */
-template <class... A> inline bool mw_InputText(const char *id, char *b, size_t n, A... a) {
+inline bool mw_InputText(const char *id, char *b, size_t n, ImGuiInputTextFlags fl = 0,
+                         ImGuiInputTextCallback c = nullptr, void *u = nullptr) {
+    /* O endereço se troca em servidor.txt (mw_sala.c); o campo do menu só mostra. */
+    if (!strcmp(id, "##lobby_server_url")) fl |= ImGuiInputTextFlags_ReadOnly;
     const size_t f = strlen(b), s = strlen("'s Lobby");
     if (mw_menu_portugues && !strcmp(id, "##host_lobby_name") && f > s && !strcmp(b + f - s, "'s Lobby")) {
         char nome[96];
         snprintf(nome, sizeof nome, "%.*s", (int)(f - s), b);
         snprintf(b, n, "Sala de %s", nome);
     }
-    return InputText(mwpt::t(id), b, n, a...);
+    return InputText(mwpt::t(id), b, n, fl, c, u);
 }
 MW_ROTULO(TableSetupColumn) MW_ROTULO(BeginPopupModal) MW_ROTULO(OpenPopup) MW_ROTULO(BeginTabItem)
 MW_ROTULO(BeginCombo)
@@ -74,8 +78,10 @@ MW_ROTULO(BeginCombo)
 #ifdef MW_NETPLAY
 #include <cstdio>
 #include <cstring>
-/* Só as marcas "  [...]" da lista de salas: os outros argumentos podem ser nome ou senha do jogador. */
-inline const char *mw_marca(const char *s) { return s && !std::strncmp(s, "  [", 3) ? mwpt::t(s) : s; }
+/* Só as marcas "  [...]" da lista de salas e os códigos de erro comuns: os outros argumentos podem ser nome ou senha do jogador. */
+inline const char *mw_marca(const char *s) {
+    return s && (!std::strncmp(s, "  [", 3) || !std::strcmp(s, "bad_password") || !std::strcmp(s, "lobby_full")) ? mwpt::t(s) : s;
+}
 inline const char *mw_marca(char *s) { return mw_marca((const char *)s); }
 template <class T> inline T mw_marca(T v) { return v; }
 /* Nome sugerido da sala e avisos de erro são montados com snprintf; só formatos que são frase passam pela tabela. */
