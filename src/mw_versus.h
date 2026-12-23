@@ -4,6 +4,8 @@
  * um segundo desenho, numa PPU restaurada byte a byte no fim, faz 208 linhas da câmera dele:
  * - BG1: mapa de 32x32 montado numa VRAM só de desenho (o mapa inteiro da arena está em $7F; o que a metade tem na VRAM
  *   vem da VRAM). BG3 já está completo na VRAM: só muda o scroll.
+ * - BG2: plataformas e elevadores, em 6 das 32 arenas. Como o BG1, a VRAM tem uma fatia de cada jogador; o mapa inteiro
+ *   está na ROM (mw_tile2, em mw_widescreen.h).
  * - Sprites: a OAM do jogo (duas câmeras, cortada em 104 linhas) é escondida. As peças são anotadas por ganchos de
  *   leitura no montador do versus ($80:8787), para as duas câmeras, antes dos cortes.
  * Linha R do quadro novo mostra o mundo em y0+R+1; a linha r da metade nativa fica na linha r+off. */
@@ -151,6 +153,49 @@ static int mv_find(const Ppu *p, int camx, int camy, int line0, int *bx, int *by
     }
     return best;  /* % */
 }
+/* BG2 da vista: monta em `vram` as linhas de tiles que faltam e acerta o scroll. wx, wy: mundo na linha 0 da metade.
+ * Devolve o acerto com a VRAM (%), -1 = escondido pelo jogo nessa metade, -2 = arena sem BG2. Mapa não reconhecido:
+ * fica só a fatia que o jogo desenhou, sem as linhas extras. */
+static int mv_bg2(Ppu *p, uint16_t *vram, int wx, int wy, int line0, int k, int off) {
+    const int hs = p->hScroll[1] & 0x1ff, vs = p->vScroll[1] & 0x1ff;
+    const int w = mw_w(0x1f00), h = mw_w(0x1f04), ox = (int16_t)mw_w(0x1e3a), oy = (int16_t)mw_w(0x1e3c);
+    const bool rom = g_ram[0xc0] >= 0x80 && mw_w(0xbe) >= 0x8000, ram = (g_ram[0xc0] & 0xfe) == 0x7e;
+    if (p->bgXsc[1] != 0x6c || !(rom || ram) || w < 16 || w > 0x2000 || h < 16 || h > 0x1000) return -2;
+    s_mw2_w = w / 16; s_mw2_h = h / 16;
+    const uint32_t base = 0x6c00;
+    const int half = k ? kMvP2Line : 0;
+    const int r0 = (line0 + vs) >> 4, r1 = (line0 + kMvHalf - 1 + vs) >> 4;
+    int bx = 0, by = 0, x = wx - ox, y = wy - oy, best = -1;
+    const bool hidden = hs == 256 && vs == 256;
+    if (!hidden) {
+        const int cx = (x - hs + 8) >> 4, cy = (y - half - vs + 8) >> 4;
+        for (int i = 0; i < 25; i++) {
+            const int tx = cx + (i + 2) % 5 - 2, ty = cy + (i / 5 + 2) % 5 - 2;
+            int n = 0, total = 0;
+            for (int r = r0; r <= r1; r++)
+                for (int c = 0; c < kMwCols; c++) {
+                    /* Fora do mapa o jogo envia o que vier depois na ROM: não conta. */
+                    if (tx + c < 0 || tx + c >= s_mw2_w || ty + r < 0 || ty + r >= s_mw2_h) continue;
+                    total++;
+                    n += p->vram[base + (r & 31) * 32 + c] == mw_tile2(tx + c, ty + r);
+                }
+            n = total ? n * 100 / total : i ? -1 : 100;  /* metade toda fora do mapa: vale a posição calculada */
+            if (n > best) { best = n; bx = tx; by = ty; }
+        }
+        x = bx * 16 + hs; y = by * 16 + vs + half;
+    }
+    y -= off;
+    for (int ty = y >> 4; ty <= (y + kMvView) >> 4; ty++)
+        for (int i = 0; i < kMwCols; i++) {
+            const int tx = (x >> 4) + i, col = tx - bx, r = ty - by;
+            const bool nat = !hidden && col >= 0 && col < kMwCols && r >= r0 && r <= r1;
+            vram[base + (ty & 31) * 32 + (tx & 31)] = nat ? p->vram[base + (r & 31) * 32 + col]
+                                                      : hidden || best >= 90 ? mw_tile2(tx, ty) : 0;
+        }
+    p->hScroll[1] = (uint16_t)(x & 0x1ff);
+    p->vScroll[1] = (uint16_t)(y & 0x1ff);
+    return best;
+}
 static int mv_objects(Ppu *p, int k, int off) {
     static uint16_t pix[kMvMax][256];
     static PpuExtraObject obj[kMvMax];
@@ -208,7 +253,7 @@ static void mw_versus_draw(unsigned frame) {
     o.first = o.bar = 0;
     snes_beam_frame_driver_draw_ppu_frame_observed(mv_line, &o);
 
-    int bx = 0, by = 0, match = -1, nobj = 0, y0 = 0, off = 0;
+    int bx = 0, by = 0, match = -1, nobj = 0, y0 = 0, off = 0, bg2 = -2;
     int wx = 0;
     bool on = false;
     struct timespec t0, t1;
@@ -249,7 +294,8 @@ static void mw_versus_draw(unsigned frame) {
         p->renderVram = vram;
         p->hScroll[0] = (uint16_t)(wx & 0x1ff);
         p->vScroll[0] = (uint16_t)(y0 & 0x1ff);
-        for (int l = 1; l < 3; l++)
+        bg2 = mv_bg2(p, vram, wx, wy, line0, k, off);
+        for (int l = bg2 == -2 ? 1 : 2; l < 3; l++)
             p->vScroll[l] = (uint16_t)((p->vScroll[l] + (k ? kMvP2Line : 0) - off) & 0x3ff);
         /* OAM do jogo para fora da tela (8x8 em y = 224). */
         for (int i = 0; i < 128; i++) p->oam[i * 2] = 0xe000;
@@ -262,8 +308,8 @@ static void mw_versus_draw(unsigned frame) {
     }
     if (log) {
         clock_gettime(CLOCK_MONOTONIC, &t1);
-        fprintf(stderr, "mw_vs f%u vista=%d on=%d match=%d first=%d bar=%d pecas=%d tela=%d obj=%d off=%d x0=%d y0=%d tile=%d,%d cam=%u,%u ms=%.3f\n",
-                frame, k, on, match, o.first, o.bar, s_mv_shown ? s_mv_shown->n : -1, s_mv_shown && s_mv_shown->tela, nobj, off, wx, y0, bx, by,
+        fprintf(stderr, "mw_vs f%u vista=%d on=%d match=%d first=%d bar=%d pecas=%d tela=%d obj=%d off=%d x0=%d y0=%d tile=%d,%d bg2=%d cam=%u,%u ms=%.3f\n",
+                frame, k, on, match, o.first, o.bar, s_mv_shown ? s_mv_shown->n : -1, s_mv_shown && s_mv_shown->tela, nobj, off, wx, y0, bx, by, bg2,
                 mw_w(k ? 0x1e1a : 0x1e16), mw_w(k ? 0x1e1c : 0x1e18),
                 (t1.tv_sec - t0.tv_sec) * 1e3 + (t1.tv_nsec - t0.tv_nsec) / 1e6);
     }
