@@ -40,6 +40,7 @@ O programa para Windows é compilado a partir do Linux, com MinGW-w64 (`cmake/mi
 Discord. Para usar um servidor próprio, crie `servidor.txt` ao lado do programa com uma linha: `ws://ENDEREÇO:8765`.
 
 Os dois precisam da mesma versão do jogo e do mesmo `ptbr.mwpt` (ou nenhum dos dois com ele); senão a sala recusa a entrada.
+Usem cópias da mesma origem: uma compilada em outro PC pode ser recusada, mesmo sendo da mesma versão.
 
 ## Limites conhecidos
 - O modo on-line ainda não foi testado pela internet, nem num Windows de verdade (só no Wine).
